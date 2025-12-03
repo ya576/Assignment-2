@@ -1,145 +1,96 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <conio.h>
-#include <windows.h>
-#include <time.h>
+#include <string.h>
 
-#define HEIGHT 20
-#define WIDTH 60
+#define DECK_SIZE 21
+#define COLS 3
+#define ROWS (DECK_SIZE / COLS)
+#define MAX_LINE 128
 
-enum Direction {
-    UP, DOWN, LEFT, RIGHT, STOP
-};
-
-enum Direction dir;
-int score;
-int fruit_x, fruit_y;
-int head_x, head_y;
-int tail_length;
-int tail_x[100];
-int tail_y[100];
-
-void setup();
-void draw();
-void input();
-void game_play();
-void clear_screen();
-
-int main() {
-    srand(time(NULL));
-    setup();
-
-    while (1) {
-        draw();
-        input();
-        game_play();
-        Sleep(80);  // game speed
-    }
+static char read_choice(void) {
+    char buf[MAX_LINE];
+    if (!fgets(buf, sizeof(buf), stdin)) return '\0';
+    int i = 0;
+    while (buf[i] && (buf[i] == ' ' || buf[i] == '\t' || buf[i] == '\r' || buf[i] == '\n')) i++;
+    if (!buf[i]) return '\n';
+    char c = buf[i];
+    if (c >= 'A' && c <= 'Z') c = c - 'A' + 'a';
+    return c;
 }
 
-void input() {
-    if (kbhit()) {     // check if key was pressed
-        char ch = _getch();
-        switch (ch) {
-            case 'a': dir = LEFT; break;
-            case 'd': dir = RIGHT; break;
-            case 'w': dir = UP; break;
-            case 's': dir = DOWN; break;
-            case 'x': exit(0);
+int main(void) {
+    int deck[DECK_SIZE];
+    for (int i = 0; i < DECK_SIZE; ++i) deck[i] = i + 1; /* label cards 1..21 */
+
+    printf("=== 21-Card Mind Trick ===\n\n");
+    printf("I will show 21 cards (numbers 1..21). Pick one card in your mind.\n");
+    printf("In each round I deal them into 3 columns. Tell me which column (1, 2 or 3)\n");
+    printf("contains your card. After 3 rounds I will reveal the card.\n");
+    printf("Press Enter when you're ready...");
+    read_choice(); /* wait */
+
+    for (int round = 0; round < 3; ++round) {
+        /* deal into 3 columns (store as columns[c][r]) */
+        int cols[COLS][ROWS];
+        memset(cols, 0, sizeof(cols));
+        for (int i = 0; i < DECK_SIZE; ++i) {
+            int c = i % COLS;
+            int r = i / COLS;
+            cols[c][r] = deck[i];
         }
-    }
-}
 
-void game_play() {
-    // Move tail
-    for (int i = tail_length - 1; i > 0; i--) {
-        tail_x[i] = tail_x[i - 1];
-        tail_y[i] = tail_y[i - 1];
-    }
-    tail_x[0] = head_x;
-    tail_y[0] = head_y;
-
-    // Move head
-    switch (dir) {
-        case UP: head_y--; break;
-        case DOWN: head_y++; break;
-        case LEFT: head_x--; break;
-        case RIGHT: head_x++; break;
-        case STOP: break;
-    }
-
-    // Wall wrap
-    if (head_x < 0) head_x = WIDTH - 1;
-    else if (head_x >= WIDTH) head_x = 0;
-
-    if (head_y < 0) head_y = HEIGHT - 1;
-    else if (head_y >= HEIGHT) head_y = 0;
-
-    // Tail collision
-    for (int i = 0; i < tail_length; i++) {
-        if (tail_x[i] == head_x && tail_y[i] == head_y) {
-            printf("\nYou hit your tail! GAME OVER!!!\n");
-            exit(0);
+        /* print columns side-by-side */
+        printf("\nRound %d — Columns (top to bottom):\n", round + 1);
+        printf("---------------------------------\n");
+        for (int r = 0; r < ROWS; ++r) {
+            for (int c = 0; c < COLS; ++c) {
+                printf("%3d ", cols[c][r]);
+            }
+            printf("\n");
         }
-    }
+        printf("---------------------------------\n");
+        printf("Which column is your card in? (enter 1, 2, or 3): ");
 
-    // Fruit collision
-    if (head_x == fruit_x && head_y == fruit_y) {
-        score += 10;
-        tail_length++;
-        fruit_x = rand() % WIDTH;
-        fruit_y = rand() % HEIGHT;
-    }
-}
+        char ch = read_choice();
+        if (ch == '\0') { printf("\nInput ended. Exiting.\n"); return 0; }
+        int chosenCol;
+        if (ch >= '1' && ch <= '3') chosenCol = ch - '0';
+        else {
+            printf("Invalid input — assuming column 2.\n");
+            chosenCol = 2;
+        }
 
-void setup() {
-    head_x = WIDTH / 2;
-    head_y = HEIGHT / 2;
-    fruit_x = rand() % WIDTH;
-    fruit_y = rand() % HEIGHT;
-    dir = STOP;
-    score = 0;
-    tail_length = 0;
-}
+        /* Reassemble deck: place the chosen column in the middle.
+           We will concatenate: first some column, then chosen column, then remaining.
+           Which columns are first/last is chosen so chosen is in middle.
+        */
+        int order[3];
+        if (chosenCol == 1) { order[0] = 1; order[1] = 0; order[2] = 2; } /* col 1 middle -> order 1,0,2 */
+        else if (chosenCol == 2) { order[0] = 0; order[1] = 1; order[2] = 2; } /* 2 already middle */
+        else { order[0] = 0; order[1] = 2; order[2] = 1; } /* col 3 middle -> order 0,2,1 */
 
-void draw() {
-    clear_screen();
-
-    printf("====== SNAKE GAME (Windows Edition, No Termios) ======\n");
-    printf("Controls: W A S D    Exit: X\n\n");
-
-    // Top border
-    for (int i = 0; i < WIDTH + 2; i++) printf("#");
-    printf("\n");
-
-    for (int i = 0; i < HEIGHT; i++) {
-        printf("#");
-        for (int j = 0; j < WIDTH; j++) {
-
-            if (j == head_x && i == head_y)
-                printf("O");
-            else if (j == fruit_x && i == fruit_y)
-                printf("F");
-            else {
-                int printed = 0;
-                for (int k = 0; k < tail_length; k++) {
-                    if (tail_x[k] == j && tail_y[k] == i) {
-                        printf("o");
-                        printed = 1;
-                        break;
-                    }
-                }
-                if (!printed) printf(" ");
+        int newdeck[DECK_SIZE];
+        int idx = 0;
+        for (int pass = 0; pass < 3; ++pass) {
+            int c = order[pass];
+            for (int r = 0; r < ROWS; ++r) {
+                newdeck[idx++] = cols[c][r];
             }
         }
-        printf("#\n");
+        /* copy back to deck */
+        for (int i = 0; i < DECK_SIZE; ++i) deck[i] = newdeck[i];
     }
 
-    // Bottom border
-    for (int i = 0; i < WIDTH + 2; i++) printf("#");
-    printf("\nScore: %d\n", score);
-}
-
-void clear_screen() {
-    system("cls");
+    /* after 3 rounds the chosen card is at middle index (DECK_SIZE/2) */
+    int result = deck[DECK_SIZE / 2];
+    printf("\nI think your chosen card is: %d\n", result);
+    printf("Was I right? (y/n) : ");
+    char ans = read_choice();
+    if (ans == 'y' || ans == 'Y') {
+        printf("Great! Magic success.\n");
+    } else {
+        printf("Hmm — maybe a mistake in answers. Try again if you want.\n");
+    }
+    printf("Thanks for playing!\n");
+    return 0;
 }
